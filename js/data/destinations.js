@@ -28,7 +28,7 @@ const SPOTS = [
 ];
 
 // Lower-case, strip accents, and fold letters that don't decompose (ø, æ, ß ...) so "Tromso" finds "Tromsø".
-const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+export const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ß/g, 'ss').replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/ı/g, 'i').trim();
 const spots = SPOTS.map(([name, zh, cc, lat, lon, landmark]) => ({ name, zh, cc, lat, lon, landmark }));
 const toCity = ([name, cc, lat, lon]) => ({ name, cc, lat, lon, landmark: 'town' });

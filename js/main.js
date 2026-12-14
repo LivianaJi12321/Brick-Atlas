@@ -5,11 +5,14 @@ import { createLightbox } from './ui/lightbox.js';
 import { pickPlace, reviewGroups } from './ui/dialogs.js';
 import { $, el, toast } from './ui/dom.js';
 import { t, getLang, toggleLang, placeName, countryName } from './i18n.js';
-import { nearest, spotByName } from './data/destinations.js';
+import { nearest, spotByName, fold } from './data/destinations.js';
 import { processPhoto } from './photos.js';
 import { distanceKm } from './geo.js';
 import { SITE } from './config.js';
 import * as store from './data/store.js';
+import { currentUser, logOut } from './data/account.js';
+import { play, isMuted, setMuted } from './sound.js';
+import { createAccountDialog } from './ui/account.js';
 
 let places = [];
 let globe;
@@ -33,16 +36,25 @@ const panel = createPanel({
   },
 });
 
-function openAlbum(id) {
+/** Dim the world except for these places. null = back to normal. */
+function spotlight(ids, options) {
+  document.body.classList.toggle('spotlight', !!globe && !!ids?.length);
+  globe?.spotlight(ids, options);
+}
+
+/** keepLit: opened from a search, so only this landmark stays bright until the album is closed. */
+function openAlbum(id, { keepLit = false } = {}) {
   const place = places.find(p => p.id === id);
   if (!place) return;
   hidePopups();
+  if (keepLit) spotlight([id], { turn: false });
   panel.show(place);
   globe?.focusPlace(id, panel.inset());
 }
 
 function closeAlbum() {
   panel.hide();
+  spotlight(null);
   globe?.clearFocus();
 }
 
@@ -56,8 +68,7 @@ async function refresh() {
     floors.get(p.placeId).push({ kind: p.kind || 'house', palette: p.palette });
   }
   globe?.setPlaces(places, floors);
-  $('#empty').hidden = places.length > 0;
-  $('#hint').hidden = places.length === 0;
+  $('#load-sample').hidden = places.length > 0;
 }
 
 /**
@@ -119,7 +130,7 @@ async function addFiles(files, fixedPlace) {
     }
     navigator.storage?.persist?.(); // ask the browser not to clear the album
     await refresh();
-    if (last) openAlbum(last.id);
+    if (last) { play('build', { bricks: Math.min(8, 3 + saved) }); openAlbum(last.id); }
     toast([saved && t('saved', saved), skipped && t('skipped', skipped), failed && t('unreadable', failed)].filter(Boolean).join(' '));
   } catch (err) {
     console.error(err);
@@ -133,8 +144,14 @@ async function addFiles(files, fixedPlace) {
 async function addByName() {
   const destination = await pickPlace();
   if (!destination) return;
+  await addPlace(destination);
+}
+
+async function addPlace(destination) {
+  const before = places.length;
   const place = await ensurePlace(destination);
   await refresh();
+  play(places.length > before ? 'build' : 'open'); // already on the globe: nothing new is built
   openAlbum(place.id);
 }
 
@@ -143,11 +160,13 @@ async function loadSample() {
     await ensurePlace(spotByName(name), { sample: true });
   }
   await refresh();
+  play('build', { bricks: 8 });
 }
 
 // ---- small popups ------------------------------------------------------
 function hidePopups() {
-  $('#places-menu').hidden = $('#backup-menu').hidden = $('#add-here').hidden = true;
+  $('#places-menu').hidden = $('#backup-menu').hidden = $('#account-menu').hidden = $('#add-here').hidden = true;
+  spotlight(null);
 }
 
 function onPickSurface(point, event) {
@@ -164,9 +183,7 @@ function onPickSurface(point, event) {
   button.hidden = false;
   button.onclick = async () => {
     hidePopups();
-    const place = await ensurePlace(destination);
-    await refresh();
-    openAlbum(place.id);
+    await addPlace(destination);
   };
 }
 
@@ -186,14 +203,31 @@ function toggleMenu(menu) {
   menu.hidden = !open;
 }
 
+/** "My places" only searches places already on the globe (by city or country, in either language). It never adds one, and lists nothing until you type. */
+function renderPlaces() {
+  const query = fold($('#places-search').value);
+  const matches = !query ? [] : places.filter(p => [p.name, p.zh || '', countryName(p.cc)].some(text => fold(text).includes(query)));
+  $('#places-list').replaceChildren(...matches.map(p =>
+    el('button', { type: 'button', textContent: placeName(p), onclick: () => { play('open'); openAlbum(p.id, { keepLit: true }); } })));
+  if (!matches.length && (query || !places.length)) $('#places-list').append(el('p', { textContent: t(places.length ? 'noPlaceMatch' : 'noPlaces') }));
+  return matches;
+}
 $('#btn-places').onclick = () => {
-  const menu = $('#places-menu');
-  menu.replaceChildren(
-    ...places.map(p => el('button', { type: 'button', textContent: placeName(p), onclick: () => openAlbum(p.id) })),
-    el('button', { type: 'button', className: 'accent', textContent: `＋ ${t('search')}`, onclick: () => { hidePopups(); addByName(); } }),
-  );
-  toggleMenu(menu);
+  $('#places-search').value = '';
+  $('#places-search').hidden = !places.length;
+  renderPlaces();
+  toggleMenu($('#places-menu'));
+  if (!$('#places-menu').hidden) $('#places-search').focus();
 };
+$('#places-search').oninput = () => {
+  const matches = renderPlaces();
+  if (matches.length && panel.place) closeAlbum(); // leave room to see the globe
+  spotlight(matches.map(p => p.id));
+};
+$('#places-search').onkeydown = e => {
+  if (e.key === 'Enter' && !e.isComposing) $('#places-list button')?.click();
+};
+$('#btn-add-place').onclick = () => { hidePopups(); addByName(); };
 $('#btn-backup').onclick = () => {
   $('#clear-sample').hidden = !places.some(p => p.sample);
   toggleMenu($('#backup-menu'));
@@ -225,9 +259,53 @@ $('#clear-sample').onclick = async () => {
   closeAlbum();
   await refresh();
 };
+// ---- account (demo) ----------------------------------------------------
+async function switchGlobe(message) {
+  closeAlbum();
+  hidePopups();
+  store.switchUser();
+  await refresh();
+  globe?.flyHome();
+  toast(message);
+}
+const accountDialog = createAccountDialog({ onSignedIn: () => switchGlobe(t('welcome', currentUser().name)) });
+$('#btn-account').onclick = () => {
+  const user = currentUser();
+  if (!user) { hidePopups(); accountDialog.open('signUp'); return; }
+  $('#account-who').textContent = t('signedInAs', user.name);
+  toggleMenu($('#account-menu'));
+};
+// ---- how to explore ----------------------------------------------------
+function openGuide() {
+  hidePopups();
+  $('#guide').showModal();
+  try { localStorage.setItem('guide-seen', '1'); } catch { /* storage blocked */ }
+}
+/** Shown by itself only on the first visit; the ? button opens it again at any time. */
+function welcomeGuide() {
+  let seen = false;
+  try { seen = !!localStorage.getItem('guide-seen'); } catch { /* storage blocked */ }
+  if (!seen) openGuide();
+}
+$('#btn-guide').onclick = openGuide;
+
+function showSoundState() {
+  const button = $('#btn-sound');
+  button.classList.toggle('off', isMuted());
+  button.title = t(isMuted() ? 'soundOn' : 'soundOff');
+  button.setAttribute('aria-label', button.title);
+}
+$('#btn-sound').onclick = () => { setMuted(!isMuted()); showSoundState(); play('build', { bricks: 1 }); };
+$('#account').addEventListener('close', welcomeGuide);
+
+$('#log-out').onclick = async () => {
+  if (busy) return; // photos are still being saved to this account
+  logOut();
+  await switchGlobe(t('loggedOut'));
+  accountDialog.open('logIn');
+};
 $('#brand').onclick = () => { closeAlbum(); hidePopups(); globe?.flyHome(); };
-$('#empty-search').onclick = addByName;
-$('#empty-sample').onclick = loadSample;
+$('#load-sample').onclick = () => { $('#guide').close(); loadSample(); };
 $('#add-input').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => b.closest('dialog').close()));
 addEventListener('keydown', e => {
@@ -253,6 +331,7 @@ function applyLanguage() {
   $('#tagline').replaceChildren(a, el('br'), b);
   $('#brand-small').textContent = $('#panel-brand').textContent = SITE.small;
   $('#brand-name').textContent = SITE.name;
+  showSoundState();
 }
 $('#btn-lang').onclick = () => {
   toggleLang();
@@ -264,9 +343,15 @@ $('#btn-lang').onclick = () => {
 // ---- start -------------------------------------------------------------
 applyLanguage();
 try {
-  globe = createGlobe($('#world'), { onSelectPlace: openAlbum, onPickSurface, onHover });
+  globe = createGlobe($('#world'), {
+    onSelectPlace: id => { play('open'); openAlbum(id); },
+    onPickSurface, onHover,
+    onSpin: strength => play('tick', { strength }),
+  });
 } catch (err) {
   console.error(err);
   toast('3D graphics (WebGL) are not available in this browser. Your albums still work from “My places”.', 10000);
 }
 refresh().catch(err => { console.error(err); toast(t('saveFailed'), 8000); });
+if (currentUser()) welcomeGuide();
+else accountDialog.open('signUp');

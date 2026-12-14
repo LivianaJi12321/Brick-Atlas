@@ -1,11 +1,17 @@
 // Everything the user creates is saved in their own browser (IndexedDB).
 // To add accounts / cloud sync later, replace this file and keep the same functions.
-const DB_NAME = 'brick-atlas';
+import { currentDatabase } from './account.js';
+
 let dbPromise;
+/** Call after signing in or out, so the next read opens that person's own globe. */
+export function switchUser() {
+  dbPromise?.then(database => database.close(), () => {});
+  dbPromise = null;
+}
 
 function db() {
   dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(currentDatabase(), 1);
     req.onupgradeneeded = () => {
       req.result.createObjectStore('places', { keyPath: 'id' });
       req.result.createObjectStore('photos', { keyPath: 'id' }).createIndex('placeId', 'placeId');

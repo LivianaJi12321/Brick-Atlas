@@ -19,11 +19,12 @@ export function pickPlace() {
     const none = () => el('li', { className: 'empty-row', textContent: t('noResults') });
 
     const render = () => {
-      const local = search(input.value), q = input.value.trim(), mine = ++ticket;
+      const q = input.value.trim(), mine = ++ticket;
+      const local = q ? search(q) : []; // no suggestions until the user types
       clearTimeout(timer);
       list.replaceChildren(...local.map(row));
       if (q.length < 2) {
-        if (!local.length) list.append(none());
+        if (q && !local.length) list.append(none());
         return;
       }
       // Wait for a pause in typing, then ask the online service

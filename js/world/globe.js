@@ -5,13 +5,13 @@ import { OrbitControls } from '../../vendor/OrbitControls.js';
 import { createTerrain } from './terrain.js';
 import { buildLandmark } from './landmarks.js';
 import { buildTowerMesh } from './tower.js';
-import { BrickBuilder } from './bricks.js';
+import { BrickBuilder, brickMaterial, dimmableMaterial } from './bricks.js';
 import { toVector, toLatLon, surfaceQuaternion, isLand } from '../geo.js';
 import { GLOBE } from '../config.js';
 
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
-export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
+export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover, onSpin }) {
   const R = GLOBE.radius;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -118,6 +118,35 @@ export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
       markers.add(marker);
     });
     terrain.clearAround(dirs, GLOBE.minSeparation * 0.6);
+    paintMarkers();
+  }
+
+  // ---- search spotlight ------------------------------------------------
+  let lit = null;       // Set of place ids that stay bright, or null when nothing is searched
+  let dimming = 0;      // 0 = normal, 1 = fully dimmed (animated in the loop)
+
+  function paintMarkers() {
+    if (!lit) return; // everything brightens together, so materials can stay as they are
+    for (const marker of markers.children) {
+      const material = lit.has(marker.userData.id) ? brickMaterial : dimmableMaterial;
+      marker.children.forEach(mesh => { if (mesh.material !== invisible) mesh.material = material; });
+    }
+  }
+
+  /** Keep these landmarks bright, dim the rest, and (unless turn is false) face them. Pass null to go back to normal. */
+  function spotlight(ids, { turn = true } = {}) {
+    lit = ids?.length ? new Set(ids) : null;
+    if (!lit) return;
+    paintMarkers();
+    if (!turn) return;
+    const dirs = markers.children.filter(g => lit.has(g.userData.id)).map(g => g.userData.dir);
+    if (!dirs.length) return;
+    // Face the middle of the group; if it is spread around the world, face the one nearest to the viewer
+    const middle = dirs.reduce((sum, d) => sum.add(d), new THREE.Vector3()).normalize();
+    const together = dirs.every(d => d.angleTo(middle) < 0.8);
+    const target = together ? middle : [...dirs].sort((a, b) => a.angleTo(camera.position) - b.angleTo(camera.position))[0];
+    const { lat, lon } = toLatLon(target);
+    flyTo(lat - 12, lon, homeDistance() * (together ? 0.75 : 1));
   }
 
   // ---- camera flights -------------------------------------------------
@@ -190,9 +219,28 @@ export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
   canvas.addEventListener('pointermove', e => { if (!e.buttons) hoverQueued = e; else onHover(null); });
   canvas.addEventListener('pointerleave', () => { hoverQueued = null; onHover(null); });
 
+  // ---- spinning -------------------------------------------------------
+  // Tell the app each time the user has turned the globe by another small step (not for camera flights or idle turning)
+  const STEP = 0.07; // radians, about 4 degrees
+  const lastDir = camera.position.clone().normalize(), nowDir = new THREE.Vector3();
+  let turned = 0, lastStep = 0;
+  function trackSpin(byUser) {
+    nowDir.copy(camera.position).normalize();
+    const angle = nowDir.angleTo(lastDir);
+    lastDir.copy(nowDir);
+    if (!byUser) { turned = 0; return; }
+    turned += angle;
+    const now = performance.now();
+    if (turned < STEP || now - lastStep < 45) return;
+    turned = 0;
+    lastStep = now;
+    onSpin?.(Math.min(1, angle / 0.06)); // 0 = slow, 1 = fast
+  }
+
   // ---- loop -----------------------------------------------------------
   const spherical = new THREE.Spherical();
   renderer.setAnimationLoop(() => {
+    const flying = !!flight;
     if (flight) {
       const t = Math.min(1, (performance.now() - flight.start) / 1100);
       const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -201,6 +249,9 @@ export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
       camera.position.setFromSpherical(spherical);
       if (t === 1) flight = null;
     }
+    dimming += ((lit ? 1 : 0) - dimming) * 0.1;
+    terrain.setBrightness(1 - 0.8 * dimming);
+
     // Shift the picture so the chosen landmark sits in the space beside the panel
     offset.x += ((focused ? panelInset.x / 2 : 0) - offset.x) * 0.08;
     offset.y += ((focused ? panelInset.y / 2 - innerHeight * 0.35 : 0) - offset.y) * 0.08;
@@ -208,6 +259,7 @@ export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
 
     controls.rotateSpeed = Math.max(0.25, (camera.position.length() - R) / 30);
     controls.update();
+    trackSpin(!flying && !controls.autoRotate);
 
     // The sun follows the viewer so the side you look at is always lit
     sun.position.set(-14, 16, 18).applyQuaternion(camera.quaternion);
@@ -221,5 +273,5 @@ export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
     renderer.render(scene, camera);
   });
 
-  return { setPlaces, focusPlace, clearFocus, flyHome: () => flyTo(18, toLatLon(camera.position).lon, homeDistance()) };
+  return { setPlaces, spotlight, focusPlace, clearFocus, flyHome: () => flyTo(18, toLatLon(camera.position).lon, homeDistance()) };
 }
