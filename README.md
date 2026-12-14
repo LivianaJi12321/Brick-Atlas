@@ -1,5 +1,7 @@
 # Brick Atlas
 
+**Live site:** [https://kristynhee1.github.io/footprint/](https://kristynhee1.github.io/footprint/)
+
 Turn your travel photos into a little brick-built world. Spin the globe, and every place you have visited grows its own landmark. Click it to open the album.
 
 把旅行照片变成一颗积木小地球：去过的地方长出地标建筑，点击即可打开相册、写说明。
