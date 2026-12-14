@@ -1,6 +1,6 @@
 # Brick Atlas
 
-Based on the group project [kristynhee1/footprint](https://github.com/kristynhee1/footprint) by Kristyn, Anna and Liviana. This copy adds place search with a spotlight, a how-to guide, sound effects and demo accounts.
+**Live site:** [https://livianaji12321.github.io/Brick-Atlas/](https://livianaji12321.github.io/Brick-Atlas/)
 
 Turn your travel photos into a little brick-built world. Spin the globe, and every place you have visited grows its own landmark. Click it to open the album.
 
@@ -69,10 +69,6 @@ Places without their own landmark get a small town with a flag.
 ## Where photos are stored
 
 Photos, captions and notes are saved in **the visitor's own browser** (IndexedDB), so each visitor has a private globe and it does not sync between devices. Photos are never uploaded; only city-search text is sent to the public Open-Meteo place-name service. Clearing browser data deletes the local globe, so use **Download backup** now and then.
-
-## Demo accounts
-
-Sign up and log in are a **prototype**. Accounts exist only in one browser and do not sync between computers. Please don't use a real password.
 
 ## Good to know
 
