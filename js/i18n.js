@@ -13,7 +13,7 @@ const STRINGS = {
     unreadable: n => `${n} file(s) couldn’t be opened. For iPhone HEIC photos, use Safari or export as JPEG.`,
     saveFailed: 'Couldn’t save. Your browser storage may be full or blocked.', export: 'Download backup', import: 'Restore a backup',
     clearSample: 'Remove sample places', imported: 'Backup restored', importFailed: 'That file isn’t a Brick Atlas backup.',
-    privacy: 'Your photos stay in this browser. Nothing is uploaded to a server.', drag: 'Drag to spin · scroll to zoom · click land to add a place',
+    privacy: 'Your photos stay in this browser. Only city-search text is sent to a public place-name service.', drag: 'Drag to spin · scroll to zoom · click land to add a place',
     close: 'Close', prev: 'Previous photo', next: 'Next photo',
   },
   zh: {
@@ -30,7 +30,7 @@ const STRINGS = {
     unreadable: n => `${n} 个文件无法打开。iPhone 的 HEIC 照片请用 Safari，或先导出为 JPEG。`,
     saveFailed: '保存失败，浏览器存储空间可能已满或被禁用。', export: '下载备份', import: '恢复备份',
     clearSample: '删除示例地点', imported: '备份已恢复', importFailed: '这不是 Brick Atlas 的备份文件。',
-    privacy: '照片只保存在你的浏览器里，不会上传到任何服务器。', drag: '拖动旋转 · 滚轮缩放 · 点击陆地添加地点',
+    privacy: '照片只保存在你的浏览器里，只有城市搜索文字会发送给公共地名服务。', drag: '拖动旋转 · 滚轮缩放 · 点击陆地添加地点',
     close: '关闭', prev: '上一张', next: '下一张',
   },
 };

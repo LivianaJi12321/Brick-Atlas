@@ -14,7 +14,13 @@ import * as store from './data/store.js';
 let places = [];
 let globe;
 
-const lightbox = createLightbox({ onChange: place => panel.place?.id === place.id && panel.show(place) });
+// Deleting a photo should also shrink the tower, so the globe is refreshed after the viewer closes.
+const lightbox = createLightbox({
+  onChange: place => {
+    if (panel.place?.id === place.id) panel.show(place);
+    refresh();
+  },
+});
 const panel = createPanel({
   onClose: closeAlbum,
   onFiles: (files, place) => addFiles(files, place),
@@ -40,16 +46,26 @@ function closeAlbum() {
   globe?.clearFocus();
 }
 
+/** Reload places + photos from storage and rebuild the 3D world. One photo = one floor of the tower. */
 async function refresh() {
   places = (await store.getPlaces()).sort((a, b) => a.createdAt - b.createdAt);
-  globe?.setPlaces(places);
+  const floors = new Map();
+  const photos = (await store.getAllPhotos()).sort((a, b) => (a.takenAt || a.createdAt) - (b.takenAt || b.createdAt));
+  for (const p of photos) {
+    if (!floors.has(p.placeId)) floors.set(p.placeId, []);
+    floors.get(p.placeId).push({ kind: p.kind || 'house', palette: p.palette });
+  }
+  globe?.setPlaces(places, floors);
   $('#empty').hidden = places.length > 0;
   $('#hint').hidden = places.length === 0;
 }
 
-/** Reuse an existing landmark if this is (nearly) the same spot, otherwise build a new one. */
+/**
+ * Reuse an existing tower if this is (nearly) the same spot, otherwise build a new one.
+ * 60 km: nearby places stack into one tower instead of spreading out. Raise/lower to taste.
+ */
 async function ensurePlace(destination, { sample = false } = {}) {
-  const existing = places.find(p => distanceKm(p, destination) < (p.name === destination.name ? 80 : 20));
+  const existing = places.find(p => distanceKm(p, destination) < (p.name === destination.name ? 80 : 60));
   if (existing) return existing;
   const { name, zh = '', cc = '', lat, lon, landmark } = destination;
   const place = { id: crypto.randomUUID(), name, zh, cc, lat, lon, landmark, note: '', sample, createdAt: Date.now() };
@@ -93,6 +109,7 @@ async function addFiles(files, fixedPlace) {
     for (const group of groups) {
       if (!group.place) { skipped += group.photos.length; continue; }
       const place = group.place.id ? group.place : await ensurePlace(group.place);
+      // kind + palette (from analyze.js) stay on the photo record and decide its floor
       for (const { gps, ...photo } of group.photos) {
         await store.savePhoto({ ...photo, id: crypto.randomUUID(), placeId: place.id, caption: '', createdAt: Date.now() });
         saved++;

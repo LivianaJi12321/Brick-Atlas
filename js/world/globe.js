@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/OrbitControls.js';
 import { createTerrain } from './terrain.js';
 import { buildLandmark } from './landmarks.js';
+import { buildTowerMesh } from './tower.js';
 import { BrickBuilder } from './bricks.js';
 import { toVector, toLatLon, surfaceQuaternion, isLand } from '../geo.js';
 import { GLOBE } from '../config.js';
@@ -41,9 +42,17 @@ export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
   const markers = new THREE.Group();
   scene.add(markers);
 
-  /** Push landmarks apart so that e.g. London and Paris don't sit inside each other. */
+  /**
+   * Push landmarks apart so that e.g. London and Paris don't sit inside each other.
+   * A landmark that stands on land is never pushed into the sea.
+   */
   function spread(places) {
     const dirs = places.map(p => toVector(p.lat, p.lon));
+    const onLand = places.map(p => isLand(p.lat, p.lon));
+    const ok = (dir, i) => {
+      const { lat, lon } = toLatLon(dir);
+      return !onLand[i] || isLand(lat, lon);
+    };
     for (let pass = 0; pass < 80; pass++) {
       let moved = false;
       for (let i = 0; i < dirs.length; i++) for (let j = i + 1; j < dirs.length; j++) {
@@ -52,8 +61,10 @@ export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
         const push = dirs[i].clone().sub(dirs[j]);
         if (push.lengthSq() < 1e-8) push.set(0.01, 0, 0.01);
         push.setLength((GLOBE.minSeparation - angle) / 2);
-        dirs[i].add(push).normalize();
-        dirs[j].sub(push).normalize();
+        const a = dirs[i].clone().add(push).normalize();
+        const b = dirs[j].clone().sub(push).normalize();
+        if (ok(a, i)) dirs[i] = a;
+        if (ok(b, j)) dirs[j] = b;
         moved = true;
       }
       if (!moved) break;
@@ -70,27 +81,39 @@ export function createGlobe(canvas, { onSelectPlace, onPickSurface, onHover }) {
 
   /** An invisible cylinder around the model, so clicks don't slip through lattice towers. */
   const invisible = new THREE.MeshBasicMaterial({ visible: false });
-  function hitArea(model) {
-    model.geometry.computeBoundingBox();
-    const height = model.geometry.boundingBox.max.y;
+  function hitArea(height) {
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.4, height, 8), invisible);
     mesh.position.y = height / 2;
     return mesh;
   }
 
-  /** Redraw all landmarks from the list of places. */
-  function setPlaces(places) {
+  /**
+   * Redraw all landmarks from the list of places.
+   * floorsByPlace: Map(placeId -> [{ kind, palette }]) — one entry per photo, oldest first.
+   */
+  function setPlaces(places, floorsByPlace = new Map()) {
     markers.children.forEach(g => g.children.forEach(mesh => mesh.geometry.dispose()));
     markers.clear();
     const dirs = spread(places);
     places.forEach((place, i) => {
-      const dir = dirs[i], unit = GLOBE.landmarkUnit;
+      const dir = dirs[i];
       const marker = new THREE.Group();
-      const model = buildLandmark(place.landmark, hash(place.id));
-      marker.add(baseplate(isLand(place.lat, place.lon)), model, hitArea(model));
+      const landmark = buildLandmark(place.landmark, hash(place.id));
+      const tower = buildTowerMesh(floorsByPlace.get(place.id) || []);
+      landmark.geometry.computeBoundingBox();
+      let height = landmark.geometry.boundingBox.max.y;
+      marker.add(baseplate(isLand(place.lat, place.lon)), landmark);
+      if (tower) {
+        // photo floors at the bottom, the famous landmark as the "roof ornament"
+        landmark.position.y = tower.height;
+        landmark.scale.setScalar(0.7);
+        height = tower.height + height * 0.7;
+        marker.add(tower.mesh);
+      }
+      marker.add(hitArea(height));
       marker.position.copy(dir).multiplyScalar(R + 0.36);
       marker.quaternion.copy(surfaceQuaternion(dir));
-      marker.scale.setScalar(unit);
+      marker.scale.setScalar(GLOBE.landmarkUnit);
       marker.userData = { id: place.id, dir };
       markers.add(marker);
     });

@@ -66,7 +66,7 @@ Places without their own landmark get a small town with a flag.
 
 ## Where photos are stored
 
-Photos, captions and notes are saved in **the visitor's own browser** (IndexedDB). Nothing is sent to a server, so each visitor has a private globe, and it does not sync between devices. Clearing browser data deletes it, so use **Download backup** now and then.
+Photos, captions and notes are saved in **the visitor's own browser** (IndexedDB), so each visitor has a private globe and it does not sync between devices. Photos are never uploaded; only city-search text is sent to the public Open-Meteo place-name service. Clearing browser data deletes the local globe, so use **Download backup** now and then.
 
 ## Good to know
 

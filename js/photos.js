@@ -1,5 +1,6 @@
 // Turning a file from the user's computer into something we can store.
 import exifr from '../vendor/exifr.js';
+import { analyze } from './analyze.js';
 
 /** GPS and date from the photo's hidden EXIF data, if the camera wrote any. */
 async function readMeta(file) {
@@ -25,8 +26,9 @@ function shrink(bitmap, maxSide, quality) {
 }
 
 /**
- * Returns { gps, takenAt, name, blob, thumb }. Throws if the browser can't open the image
+ * Returns { gps, takenAt, kind, palette, name, blob, thumb }. Throws if the browser can't open the image
  * (typically HEIC outside Safari). Re-encoding also strips the hidden GPS data from the saved copy.
+ * kind + palette come from analyze.js and decide which brick floor this photo becomes.
  */
 export async function processPhoto(file) {
   const meta = await readMeta(file);
@@ -34,6 +36,7 @@ export async function processPhoto(file) {
   try {
     return {
       ...meta,
+      ...analyze(bitmap),
       name: file.name.replace(/\.[^.]+$/, ''),
       blob: await shrink(bitmap, 2000, 0.86),
       thumb: await shrink(bitmap, 520, 0.8),

@@ -27,7 +27,9 @@ const SPOTS = [
   ['Easter Island','复活节岛','CL',-27.11,-109.35,'moai'],
 ];
 
-const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+// Lower-case, strip accents, and fold letters that don't decompose (ø, æ, ß ...) so "Tromso" finds "Tromsø".
+const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ß/g, 'ss').replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/ı/g, 'i').trim();
 const spots = SPOTS.map(([name, zh, cc, lat, lon, landmark]) => ({ name, zh, cc, lat, lon, landmark }));
 const toCity = ([name, cc, lat, lon]) => ({ name, cc, lat, lon, landmark: 'town' });
 
@@ -47,6 +49,32 @@ export function search(query, limit = 8) {
     }
   }
   return results;
+}
+
+/**
+ * Online place search for everything the offline list doesn't know (small towns, Chinese names).
+ * Uses the free Open-Meteo geocoding service. Only the typed text is sent; photos never leave the browser.
+ */
+const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
+export async function searchOnline(query) {
+  const get = async language => {
+    const res = await fetch(`${GEO}?name=${encodeURIComponent(query)}&count=8&language=${language}&format=json`);
+    if (!res.ok) throw new Error(`geocoding ${res.status}`);
+    return (await res.json()).results || [];
+  };
+  const [en, zh] = await Promise.all([get('en'), get('zh').catch(() => [])]);
+  const zhById = new Map(zh.map(r => [r.id, r.name]));
+  return en.map(r => {
+    const place = {
+      name: r.name, zh: zhById.get(r.id) || '', cc: r.country_code || '',
+      lat: +r.latitude.toFixed(2), lon: +r.longitude.toFixed(2), landmark: 'town',
+    };
+    // Online services may call a known destination by a longer name (for example,
+    // "New York City"). Keep that name, but reuse the nearby destination's landmark.
+    const known = spots.find(s => s.cc === place.cc && distanceKm(s, place) < 35);
+    if (known) place.landmark = known.landmark;
+    return place;
+  });
 }
 
 /** Which place is this GPS point? Works fully offline. */
